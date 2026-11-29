@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ def delete_fleet(fleet_id: int, db: Session = Depends(get_db), current_user: mod
         raise HTTPException(status_code=404, detail="Fleet not found")
     db.delete(db_fleet)
     db.commit()
+    purge(models.Fleet, "image", fleet_id)
     return {"ok": True}
 
 @router.post("/{fleet_id}/image")
@@ -51,13 +53,10 @@ async def upload_fleet_image(fleet_id: int, file: UploadFile = File(...), db: Se
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     contents = compress_image(contents)
-    db_fleet.image_blob = contents
+    set_blob(db_fleet, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{fleet_id}/image")
-def get_fleet_image(fleet_id: int, db: Session = Depends(get_db)):
-    db_fleet = db.query(models.Fleet).filter(models.Fleet.id == fleet_id).first()
-    if not db_fleet or not db_fleet.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_fleet.image_blob, media_type="image/jpeg")
+def get_fleet_image(fleet_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.Fleet, "image", "image/jpeg", ident=fleet_id, not_found="Image not found", resizable=True)

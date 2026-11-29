@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
 import auth
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -37,6 +38,7 @@ def delete_circular(circular_id: int, db: Session = Depends(get_db), current_use
         raise HTTPException(status_code=404, detail="Circular not found")
     db.delete(db_circular)
     db.commit()
+    purge(models.Circular, "pdf", circular_id)
     return {"ok": True}
 
 @router.post("/{circular_id}/pdf")
@@ -49,13 +51,10 @@ async def upload_circular_pdf(circular_id: int, file: UploadFile = File(...), db
         raise HTTPException(status_code=400, detail="File too large. Maximum 5MB.")
     if file.content_type != "application/pdf":
         raise HTTPException(status_code=400, detail="Invalid file type. Only PDF allowed.")
-    db_circular.pdf_blob = contents
+    set_blob(db_circular, "pdf", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{circular_id}/pdf")
-def get_circular_pdf(circular_id: int, db: Session = Depends(get_db)):
-    db_circular = db.query(models.Circular).filter(models.Circular.id == circular_id).first()
-    if not db_circular or not db_circular.pdf_blob:
-        raise HTTPException(status_code=404, detail="PDF not found")
-    return Response(content=db_circular.pdf_blob, media_type="application/pdf")
+def get_circular_pdf(circular_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.Circular, "pdf", "application/pdf", ident=circular_id, not_found="PDF not found")

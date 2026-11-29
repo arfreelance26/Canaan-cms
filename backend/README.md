@@ -343,3 +343,23 @@ Interactive API docs (development only): `http://localhost:8000/docs`
 3. Set all required environment variables in the cPanel Python app configuration or in `backend/.env`.
 4. Ensure `ENVIRONMENT=production` is set to disable API docs and enable HSTS.
 5. The `lifespan` startup will run migrations and seed the admin on the first request cycle.
+
+---
+
+## Performance & Caching
+
+| Layer | What it does |
+|---|---|
+| **Deferred BLOBs** | List endpoints never read image/PDF/video bytes from SQLite, only text columns. |
+| **Versioned media URLs** | `image_url` / `pdf_url` / `video_url` carry `?v=<content hash>`. Those responses are sent with `Cache-Control: immutable` for one year. Re-uploading changes the hash, and therefore the URL, so visitors never see a stale file. |
+| **ETag / 304** | Every media and JSON response has an ETag; revalidations are answered from a tiny hash column without touching the BLOB. |
+| **Disk media cache** | `backend/.media_cache/` holds one copy of each file, streamed with `FileResponse` (native HTTP Range support for the hero video). If the folder is not writable the API falls back to serving from the database. Safe to delete at any time. |
+| **Resized images** | Any image endpoint accepts `?w=` (snapped to 160/320/480/640/960/1280) and returns a cached, resized JPEG, e.g. append `&w=320` to an `image_url` for thumbnails (`?w=320` if the URL has no `?v=` yet). |
+| **Server-side JSON cache** | Public list responses are cached in memory. Every successful admin write bumps `backend/.cache_version`, which all worker processes check, so edits show up immediately everywhere. |
+| **Compression** | JSON is gzipped; media is not (already compressed). |
+| **SQLite tuning** | WAL journal, `synchronous=NORMAL`, larger page cache, mmap, busy timeout, indexes on sort/filter columns. Set `SQLITE_JOURNAL_MODE=DELETE` if the DB is ever on a network filesystem. |
+| **CORS preflight cache** | `Access-Control-Max-Age: 86400`, so the CMS doesn't send an extra `OPTIONS` before every call. |
+
+Optional environment variables: `MEDIA_CACHE_DIR`, `CACHE_VERSION_FILE`, `SQLITE_JOURNAL_MODE`.
+
+Existing databases are migrated automatically on startup (new hash columns + indexes), and hashes for already-uploaded media are filled in by a background thread.

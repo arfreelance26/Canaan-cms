@@ -10,8 +10,8 @@ export default function UnreadMessagesBadge() {
 
   const fetchUnreadCount = async () => {
     try {
-      const res = await api.get("/contact/");
-      setUnreadCount(res.data.filter((m) => !m.is_read).length);
+      const res = await api.get("/contact/unread-count");
+      setUnreadCount(res.data.count);
     } catch (err) {
       console.log(err);
     }

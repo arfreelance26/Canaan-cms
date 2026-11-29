@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ def delete_team(team_id: int, db: Session = Depends(get_db), current_user: model
         raise HTTPException(status_code=404, detail="TeamMember not found")
     db.delete(db_team)
     db.commit()
+    purge(models.TeamMember, "image", team_id)
     return {"ok": True}
 
 @router.post("/{team_id}/image")
@@ -51,13 +53,10 @@ async def upload_team_image(team_id: int, file: UploadFile = File(...), db: Sess
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     contents = compress_image(contents)
-    db_team.image_blob = contents
+    set_blob(db_team, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{team_id}/image")
-def get_team_image(team_id: int, db: Session = Depends(get_db)):
-    db_team = db.query(models.TeamMember).filter(models.TeamMember.id == team_id).first()
-    if not db_team or not db_team.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_team.image_blob, media_type="image/jpeg")
+def get_team_image(team_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.TeamMember, "image", "image/jpeg", ident=team_id, not_found="Image not found", resizable=True)

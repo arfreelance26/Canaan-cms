@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from typing import List
 from sqlalchemy.orm import Session
-from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -39,6 +39,7 @@ def delete_achievement(achievement_id: int, db: Session = Depends(get_db), curre
         raise HTTPException(status_code=404, detail="Achievement not found")
     db.delete(db_achievement)
     db.commit()
+    purge(models.Achievement, "image", achievement_id)
     return {"ok": True}
 
 @router.post("/{achievement_id}/image")
@@ -54,13 +55,10 @@ async def upload_achievement_image(achievement_id: int, file: UploadFile = File(
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     
     contents = compress_image(contents)
-    db_achievement.image_blob = contents
+    set_blob(db_achievement, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{achievement_id}/image")
-def get_achievement_image(achievement_id: int, db: Session = Depends(get_db)):
-    db_achievement = db.query(models.Achievement).filter(models.Achievement.id == achievement_id).first()
-    if not db_achievement or not db_achievement.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_achievement.image_blob, media_type="image/jpeg")
+def get_achievement_image(achievement_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.Achievement, "image", "image/jpeg", ident=achievement_id, not_found="Image not found", resizable=True)

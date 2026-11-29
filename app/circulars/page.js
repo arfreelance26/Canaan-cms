@@ -282,6 +282,7 @@ export default function CircularsPage() {
               {item.pdf_url ? (
                 <div className="h-48 overflow-hidden mt-10 mx-4 rounded-xl border border-neutral-200 relative bg-neutral-100">
                   <iframe
+                    loading="lazy"
                     src={`${item.pdf_url}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
                     className="w-full h-[150%] -mt-8 pointer-events-none"
                     title={item.title}

@@ -1,5 +1,5 @@
-fastapi
-uvicorn
+fastapi>=0.115.3
+uvicorn[standard]
 sqlalchemy
 python-multipart
 pydantic

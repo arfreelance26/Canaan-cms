@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ def delete_license(license_id: int, db: Session = Depends(get_db), current_user:
         raise HTTPException(status_code=404, detail="License not found")
     db.delete(db_license)
     db.commit()
+    purge(models.License, "image", license_id)
     return {"ok": True}
 
 @router.post("/{license_id}/image")
@@ -51,13 +53,10 @@ async def upload_license_image(license_id: int, file: UploadFile = File(...), db
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     contents = compress_image(contents)
-    db_license.image_blob = contents
+    set_blob(db_license, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{license_id}/image")
-def get_license_image(license_id: int, db: Session = Depends(get_db)):
-    db_license = db.query(models.License).filter(models.License.id == license_id).first()
-    if not db_license or not db_license.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_license.image_blob, media_type="image/jpeg")
+def get_license_image(license_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.License, "image", "image/jpeg", ident=license_id, not_found="Image not found", resizable=True)

@@ -2,3 +2,7 @@
 __pycache__/
 cms.db
 *.sqlite3
+.media_cache/
+.cache_version
+cms.db-wal
+cms.db-shm

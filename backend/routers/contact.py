@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
@@ -20,6 +21,11 @@ def submit_contact_message(request: Request, payload: schemas.ContactMessageCrea
 @router.get("/", response_model=List[schemas.ContactMessage])
 def list_contact_messages(db: Session = Depends(get_db), current_user: models.AdminUser = Depends(auth.get_current_user)):
     return db.query(models.ContactMessage).order_by(models.ContactMessage.created_at.desc()).all()
+
+@router.get("/unread-count")
+def unread_count(db: Session = Depends(get_db), current_user: models.AdminUser = Depends(auth.get_current_user)):
+    # Polled by the CMS sidebar badge; a COUNT is far cheaper than the full list.
+    return {"count": db.query(models.ContactMessage).filter(or_(models.ContactMessage.is_read.is_(False), models.ContactMessage.is_read.is_(None))).count()}
 
 @router.post("/bulk-delete")
 def bulk_delete_contact_messages(payload: schemas.BulkDeleteRequest, db: Session = Depends(get_db), current_user: models.AdminUser = Depends(auth.get_current_user)):

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from sqlalchemy.orm import Session
 from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ def delete_service(service_id: int, db: Session = Depends(get_db), current_user:
         raise HTTPException(status_code=404, detail="Service not found")
     db.delete(db_service)
     db.commit()
+    purge(models.Service, "image", service_id)
     return {"ok": True}
 
 @router.post("/{service_id}/image")
@@ -51,13 +53,10 @@ async def upload_service_image(service_id: int, file: UploadFile = File(...), db
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     contents = compress_image(contents)
-    db_service.image_blob = contents
+    set_blob(db_service, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{service_id}/image")
-def get_service_image(service_id: int, db: Session = Depends(get_db)):
-    db_service = db.query(models.Service).filter(models.Service.id == service_id).first()
-    if not db_service or not db_service.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_service.image_blob, media_type="image/jpeg")
+def get_service_image(service_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.Service, "image", "image/jpeg", ident=service_id, not_found="Image not found", resizable=True)

@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Text, LargeBinary, ForeignKey, Date, DateTime, Boolean
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, deferred
 from datetime import datetime
 from database import Base
 
@@ -16,7 +16,8 @@ class Achievement(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     description = Column(Text)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class Circular(Base):
     __tablename__ = "circulars"
@@ -26,7 +27,8 @@ class Circular(Base):
     description = Column(Text)
     circular_name = Column(String, nullable=True)
     date = Column(Date, nullable=True)
-    pdf_blob = Column(LargeBinary)
+    pdf_blob = deferred(Column(LargeBinary))
+    pdf_etag = Column(String, nullable=True)
 
 class TeamMember(Base):
     __tablename__ = "team_members"
@@ -35,8 +37,9 @@ class TeamMember(Base):
     name = Column(String, index=True)
     designation = Column(String)
     email = Column(String, index=True)
-    image_blob = Column(LargeBinary)
-    rank = Column(Integer, default=0)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
+    rank = Column(Integer, default=0, index=True)
 
 class CargoCategory(Base):
     __tablename__ = "cargo_categories"
@@ -44,14 +47,15 @@ class CargoCategory(Base):
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True, index=True)
 
-    images = relationship("CargoImage", back_populates="category", cascade="all, delete-orphan")
+    images = relationship("CargoImage", back_populates="category", cascade="all, delete-orphan", order_by="CargoImage.id", lazy="selectin")
 
 class CargoImage(Base):
     __tablename__ = "cargo_images"
 
     id = Column(Integer, primary_key=True, index=True)
-    category_id = Column(Integer, ForeignKey("cargo_categories.id", ondelete="CASCADE"))
-    image_blob = Column(LargeBinary)
+    category_id = Column(Integer, ForeignKey("cargo_categories.id", ondelete="CASCADE"), index=True)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
     category = relationship("CargoCategory", back_populates="images")
 
@@ -61,7 +65,8 @@ class Service(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     description = Column(Text)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class License(Base):
     __tablename__ = "licenses"
@@ -69,7 +74,8 @@ class License(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     description = Column(Text)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class Branch(Base):
     __tablename__ = "branches"
@@ -78,7 +84,8 @@ class Branch(Base):
     title = Column(String, index=True)
     address = Column(Text)
     map_link = Column(Text)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class CustomsExchangeRate(Base):
     __tablename__ = "customs_exchange_rates"
@@ -95,19 +102,22 @@ class Fleet(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String, index=True)
     description = Column(Text)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class OwnerImage(Base):
     __tablename__ = "owner_images"
 
     id = Column(Integer, primary_key=True, index=True)
-    image_blob = Column(LargeBinary)
+    image_blob = deferred(Column(LargeBinary))
+    image_etag = Column(String, nullable=True)
 
 class HeroVideo(Base):
     __tablename__ = "hero_videos"
 
     id = Column(Integer, primary_key=True, index=True)
-    video_blob = Column(LargeBinary)
+    video_blob = deferred(Column(LargeBinary))
+    video_etag = Column(String, nullable=True)
 
 class ContactMessage(Base):
     __tablename__ = "contact_messages"
@@ -138,5 +148,5 @@ class ContactMessage(Base):
     quantity = Column(String, nullable=True)
     rfid_org_name = Column(String, nullable=True)
 
-    is_read = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    is_read = Column(Boolean, default=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

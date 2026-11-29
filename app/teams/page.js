@@ -273,6 +273,8 @@ export default function TeamsPage() {
                 <div className="relative h-52 mt-10 overflow-hidden">
                   <img
                     src={item.image_url}
+                    loading="lazy"
+                    decoding="async"
                     alt={item.name}
                     className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
                   />

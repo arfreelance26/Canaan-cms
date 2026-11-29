@@ -4,12 +4,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from starlette.middleware.base import BaseHTTPMiddleware
 from datetime import timedelta
 from database import engine, Base, get_db, SessionLocal
 import models, schemas, auth
 from routers import achievements, circulars, teams, cargos, services, licenses, branches, exchange_rates, fleets, owner_images, hero_video, contact
 from limiter import limiter
+from http_cache import ResponseCacheMiddleware, SelectiveGZipMiddleware, SecurityHeadersMiddleware
+import media
+import threading
 
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -29,20 +31,61 @@ _MIGRATIONS = [
     "ALTER TABLE team_members ADD COLUMN rank INTEGER DEFAULT 0",
     "ALTER TABLE branches ADD COLUMN map_link TEXT",
     "ALTER TABLE achievements ADD COLUMN image_blob BLOB",
+    # Content hashes for cache validation / versioned media URLs
+    "ALTER TABLE achievements ADD COLUMN image_etag TEXT",
+    "ALTER TABLE circulars ADD COLUMN pdf_etag TEXT",
+    "ALTER TABLE team_members ADD COLUMN image_etag TEXT",
+    "ALTER TABLE cargo_images ADD COLUMN image_etag TEXT",
+    "ALTER TABLE services ADD COLUMN image_etag TEXT",
+    "ALTER TABLE licenses ADD COLUMN image_etag TEXT",
+    "ALTER TABLE branches ADD COLUMN image_etag TEXT",
+    "ALTER TABLE fleets ADD COLUMN image_etag TEXT",
+    "ALTER TABLE owner_images ADD COLUMN image_etag TEXT",
+    "ALTER TABLE hero_videos ADD COLUMN video_etag TEXT",
+    # Indexes for the columns lists are sorted/filtered by
+    "CREATE INDEX IF NOT EXISTS ix_team_members_rank ON team_members (rank)",
+    "CREATE INDEX IF NOT EXISTS ix_cargo_images_category_id ON cargo_images (category_id)",
+    "CREATE INDEX IF NOT EXISTS ix_contact_messages_is_read ON contact_messages (is_read)",
+    "CREATE INDEX IF NOT EXISTS ix_contact_messages_created_at ON contact_messages (created_at)",
 ]
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+MEDIA_FIELDS = [
+    (models.Achievement, "image"), (models.Circular, "pdf"), (models.TeamMember, "image"),
+    (models.CargoImage, "image"), (models.Service, "image"), (models.License, "image"),
+    (models.Branch, "image"), (models.Fleet, "image"), (models.OwnerImage, "image"),
+    (models.HeroVideo, "video"),
+]
 
+
+def _backfill_media_hashes():
+    db = SessionLocal()
+    try:
+        media.backfill_etags(db, MEDIA_FIELDS)
+    except Exception as exc:  # never break startup over this; serve_media backfills lazily too
+        print(f"Media hash backfill skipped: {exc}")
+    finally:
+        db.close()
+
+
+def init_db():
+    """Idempotent schema setup. Runs at import so it also happens under
+    Phusion Passenger, which may skip the ASGI lifespan."""
+    Base.metadata.create_all(bind=engine)
     with engine.connect() as conn:
         for stmt in _MIGRATIONS:
             try:
                 conn.execute(text(stmt))
                 conn.commit()
             except Exception:
-                pass
+                conn.rollback()
+    # Hash existing media in the background so startup stays fast.
+    threading.Thread(target=_backfill_media_hashes, daemon=True).start()
 
+
+init_db()
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         # .env is the sole source of truth for admin credentials — always keep
@@ -80,30 +123,27 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        if IS_PRODUCTION:
-            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        return response
-
-
 ALLOWED_ORIGINS = os.getenv(
     "ALLOWED_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000,https://canaan-portfolio.vercel.app,https://canaan-cms.vercel.app",
 ).split(",")
 
-app.add_middleware(SecurityHeadersMiddleware)
+# Added innermost-first: requests flow CORS -> security headers -> gzip -> response cache -> app.
+app.add_middleware(ResponseCacheMiddleware)
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=500)
+app.add_middleware(SecurityHeadersMiddleware, hsts=IS_PRODUCTION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["ETag", "Content-Range", "Accept-Ranges"],
+    max_age=86400,  # browsers cache the preflight for a day instead of sending OPTIONS before every CMS call
 )
+
+
+_admin_synced = False  # the .env -> DB admin sync only needs to run once per process
 
 
 @app.post("/api/auth/login", response_model=schemas.Token, tags=["Auth"])
@@ -115,7 +155,8 @@ def login_for_access_token(
 ):
     # Fallback seed/sync for environments where lifespan is bypassed (e.g. Phusion Passenger).
     # .env is the sole source of truth — always keep the stored admin in sync with it.
-    if ADMIN_USERNAME and ADMIN_PASSWORD:
+    global _admin_synced
+    if ADMIN_USERNAME and ADMIN_PASSWORD and not _admin_synced:
         try:
             admin_check = db.query(models.AdminUser).first()
             if not admin_check:
@@ -131,6 +172,7 @@ def login_for_access_token(
                     changed = True
                 if changed:
                     db.commit()
+            _admin_synced = True
         except Exception:
             pass
 

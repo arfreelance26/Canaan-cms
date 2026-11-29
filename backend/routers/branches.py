@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Response
 from sqlalchemy.orm import Session
 from typing import List
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 import models, schemas
 
 router = APIRouter()
@@ -38,6 +39,7 @@ def delete_branch(branch_id: int, db: Session = Depends(get_db), current_user: m
         raise HTTPException(status_code=404, detail="Branch not found")
     db.delete(db_branch)
     db.commit()
+    purge(models.Branch, "image", branch_id)
     return {"ok": True}
 
 @router.post("/{branch_id}/image")
@@ -51,13 +53,10 @@ async def upload_image(branch_id: int, file: UploadFile = File(...), db: Session
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
     contents = compress_image(contents)
-    db_branch.image_blob = contents
+    set_blob(db_branch, "image", contents)
     db.commit()
     return {"ok": True}
 
 @router.get("/{branch_id}/image")
-def get_image(branch_id: int, db: Session = Depends(get_db)):
-    db_branch = db.query(models.Branch).filter(models.Branch.id == branch_id).first()
-    if not db_branch or not db_branch.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_branch.image_blob, media_type="image/jpeg")
+def get_image(branch_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.Branch, "image", "image/jpeg", ident=branch_id, not_found="Image not found", resizable=True)

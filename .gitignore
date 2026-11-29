@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# backend runtime caches
+backend/.media_cache/
+backend/.cache_version

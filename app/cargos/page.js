@@ -272,6 +272,8 @@ export default function CargosPage() {
                     <div key={img.id} className="relative aspect-square group/img">
                       <img
                         src={img.image_url}
+                        loading="lazy"
+                        decoding="async"
                         alt=""
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />

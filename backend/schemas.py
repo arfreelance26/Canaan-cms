@@ -1,10 +1,12 @@
-from pydantic import BaseModel, ConfigDict, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 from typing import List, Optional
 from datetime import date as DateType, datetime, timezone
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
+
+from media import versioned
 
 API_BASE_URL = os.getenv("API_BASE_URL", "https://api.canaanglobalinternational.com")
 
@@ -26,10 +28,12 @@ class Achievement(AchievementBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/achievements/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/achievements/{self.id}/image", self.image_etag)
 
 class CircularBase(BaseModel):
     title: str
@@ -44,10 +48,12 @@ class Circular(CircularBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    pdf_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def pdf_url(self) -> str:
-        return f"{API_BASE_URL}/api/circulars/{self.id}/pdf"
+        return versioned(f"{API_BASE_URL}/api/circulars/{self.id}/pdf", self.pdf_etag)
 
 class TeamMemberBase(BaseModel):
     name: str
@@ -62,10 +68,12 @@ class TeamMember(TeamMemberBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/teams/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/teams/{self.id}/image", self.image_etag)
 
 class CargoImageBase(BaseModel):
     pass
@@ -75,10 +83,12 @@ class CargoImage(CargoImageBase):
     category_id: int
     model_config = ConfigDict(from_attributes=True)
     
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/cargos/images/{self.id}/content"
+        return versioned(f"{API_BASE_URL}/api/cargos/images/{self.id}/content", self.image_etag)
 
 class CargoCategoryBase(BaseModel):
     name: str
@@ -102,10 +112,12 @@ class Service(ServiceBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
     
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/services/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/services/{self.id}/image", self.image_etag)
 
 class LicenseBase(BaseModel):
     title: str
@@ -118,10 +130,12 @@ class License(LicenseBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
     
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/licenses/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/licenses/{self.id}/image", self.image_etag)
 
 class BranchBase(BaseModel):
     title: str
@@ -135,10 +149,12 @@ class Branch(BranchBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
     
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/branches/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/branches/{self.id}/image", self.image_etag)
 
 class CustomsExchangeRateBase(BaseModel):
     usd: Optional[str] = None
@@ -164,10 +180,12 @@ class Fleet(FleetBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
     
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/fleets/{self.id}/image"
+        return versioned(f"{API_BASE_URL}/api/fleets/{self.id}/image", self.image_etag)
 
 class OwnerImageBase(BaseModel):
     pass
@@ -179,10 +197,12 @@ class OwnerImage(OwnerImageBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    image_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def image_url(self) -> str:
-        return f"{API_BASE_URL}/api/owner-image/content"
+        return versioned(f"{API_BASE_URL}/api/owner-image/content", self.image_etag)
 
 class HeroVideoBase(BaseModel):
     pass
@@ -194,10 +214,12 @@ class HeroVideo(HeroVideoBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    video_etag: Optional[str] = Field(default=None, exclude=True)
+
     @computed_field
     @property
     def video_url(self) -> str:
-        return f"{API_BASE_URL}/api/hero-video/content"
+        return versioned(f"{API_BASE_URL}/api/hero-video/content", self.video_etag)
 
 class ContactMessageBase(BaseModel):
     inquiry_type: str

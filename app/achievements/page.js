@@ -253,6 +253,8 @@ export default function AchievementsPage() {
                 <div className="relative h-44 overflow-hidden bg-neutral-100">
                   <img
                     src={item.image_url}
+                    loading="lazy"
+                    decoding="async"
                     alt={item.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     onError={(e) => { e.target.parentElement.style.display = "none"; }}

@@ -1,17 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Response
+from fastapi import APIRouter, Request, Depends, HTTPException, UploadFile, File, Form, Response
 from typing import List
 from sqlalchemy.orm import Session
-from typing import List
 import models, schemas
 from database import get_db
 import auth
 from utils import compress_image
+from media import set_blob, serve_media, purge
 
 router = APIRouter()
 
 @router.get("/", response_model=List[schemas.CargoCategory])
 def read_categories(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    return db.query(models.CargoCategory).offset(skip).limit(limit).all()
+    # images are loaded in one extra SELECT (lazy="selectin") without their BLOBs
+    return db.query(models.CargoCategory).order_by(models.CargoCategory.id).offset(skip).limit(limit).all()
 
 @router.post("/", response_model=schemas.CargoCategory)
 def create_category(category: schemas.CargoCategoryCreate, db: Session = Depends(get_db), current_user: models.AdminUser = Depends(auth.get_current_user)):
@@ -55,7 +56,8 @@ async def upload_cargo_images(category_id: int, files: List[UploadFile] = File(.
         if not file.content_type.startswith("image/"):
             raise HTTPException(status_code=400, detail="Invalid file type. Only images allowed.")
         contents = compress_image(contents)
-        db_image = models.CargoImage(category_id=category_id, image_blob=contents)
+        db_image = models.CargoImage(category_id=category_id)
+        set_blob(db_image, "image", contents)
         db.add(db_image)
         uploaded_images.append(db_image)
         
@@ -65,11 +67,8 @@ async def upload_cargo_images(category_id: int, files: List[UploadFile] = File(.
     return uploaded_images
 
 @router.get("/images/{image_id}/content")
-def get_cargo_image_content(image_id: int, db: Session = Depends(get_db)):
-    db_image = db.query(models.CargoImage).filter(models.CargoImage.id == image_id).first()
-    if not db_image or not db_image.image_blob:
-        raise HTTPException(status_code=404, detail="Image not found")
-    return Response(content=db_image.image_blob, media_type="image/jpeg")
+def get_cargo_image_content(image_id: int, request: Request, db: Session = Depends(get_db)):
+    return serve_media(request, db, models.CargoImage, "image", "image/jpeg", ident=image_id, not_found="Image not found", resizable=True)
 
 @router.delete("/images/{image_id}")
 def delete_cargo_image(image_id: int, db: Session = Depends(get_db), current_user: models.AdminUser = Depends(auth.get_current_user)):
@@ -78,4 +77,5 @@ def delete_cargo_image(image_id: int, db: Session = Depends(get_db), current_use
         raise HTTPException(status_code=404, detail="Image not found")
     db.delete(db_image)
     db.commit()
+    purge(models.CargoImage, "image", image_id)
     return {"ok": True}
